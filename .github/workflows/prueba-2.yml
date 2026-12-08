@@ -1,0 +1,37 @@
+name: Prueba 2
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Siempre en los servidores de GitHub, nunca en el runner propio: ejecuta código sin revisar
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: prueba-2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # DL3008 pide fijar versiones de apt, pero Debian borra las viejas y el build se rompería
+      - name: Revisar los Dockerfiles
+        run: >
+          docker run --rm -v "$PWD:/src:ro" hadolint/hadolint:v2.15.1
+          hadolint --ignore DL3008 /src/backend/Dockerfile /src/frontend/Dockerfile
+
+      - name: Validar el compose
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
+      - name: Construir las imágenes
+        run: docker compose build
+
+      - name: Levantar la app y correr sus tests
+        run: |
+          docker compose up -d --wait
+          docker compose exec -T backend python manage.py test
