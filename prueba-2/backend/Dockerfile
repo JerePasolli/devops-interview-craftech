@@ -1,5 +1,6 @@
 # Etapa 1: instala las dependencias (psycopg2 se compila y necesita gcc)
 FROM python:3.10-slim-bookworm AS build
+WORKDIR /build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libpq-dev
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
