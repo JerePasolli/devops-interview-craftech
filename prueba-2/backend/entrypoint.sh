@@ -1,29 +1,8 @@
 #!/bin/sh
+# Si un paso falla, el contenedor se detiene en lugar de seguir a medias
+set -e
 
-if [ "$DATABASE" = "postgres" ]
-then
-    echo "Waiting for postgres..."
+python manage.py migrate --noinput
 
-    while ! nc -z $SQL_HOST $SQL_PORT; do
-      sleep 0.1
-    done
-
-    echo "PostgreSQL started"
-fi
-
-# Uncomment below to flush db e.g. after running tests
-# Just make sure you really mean it 
-# python manage.py flush --no-input
-
-# We have base custom user model so need to makemigrations out of box
-
-python manage.py makemigrations core
-python manage.py flush --no-input
-python manage.py migrate
-python manage.py loaddata initial_data.json
-# python manage.py collectstatic --noinput
-python manage.py runserver 0.0.0.0:8000
-
-
-
-exec "$@"
+# exec: gunicorn pasa a ser el proceso principal y recibe las señales de apagado
+exec gunicorn core.wsgi:application --bind 0.0.0.0:8000 --workers 2

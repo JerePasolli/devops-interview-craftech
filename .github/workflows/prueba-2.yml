@@ -1,0 +1,49 @@
+name: Prueba 2
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # El código del PR corre en mi máquina: los PR de personas externas necesitan aprobación
+    runs-on: self-hosted
+    defaults:
+      run:
+        working-directory: prueba-2
+    env:
+      # Otro nombre de proyecto, para no tocar la app si ya está levantada en la misma máquina
+      COMPOSE_PROJECT_NAME: prueba-2-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # DL3008 pide fijar versiones de apt, pero Debian borra las viejas y el build se rompería
+      - name: Revisar los Dockerfiles
+        run: >
+          docker run --rm -v "$PWD:/src:ro" hadolint/hadolint:v2.15.1
+          hadolint --ignore DL3008 /src/backend/Dockerfile /src/frontend/Dockerfile
+
+      - name: Validar el compose
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
+      - name: Construir las imágenes
+        run: docker compose build
+
+      - name: Levantar el backend y correr sus tests
+        run: |
+          docker compose up -d --wait backend
+          docker compose exec -T backend python manage.py test
+
+      # "run" no publica puertos: no choca con la app si ya usa el 8080
+      - name: Validar la configuración de nginx
+        run: docker compose run --rm -T frontend nginx -t
+
+      # Los servidores de GitHub se descartan al terminar; mi máquina no
+      - name: Borrar lo que creó el chequeo
+        if: always()
+        run: docker compose down -v --rmi local
