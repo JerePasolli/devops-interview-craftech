@@ -1,0 +1,63 @@
+name: Prueba 3
+
+on:
+  push:
+    # Un cambio en prueba-3/ que llega a main va a staging
+    branches: [main]
+    paths: ["prueba-3/**"]
+    # Un tag de release (v1.0.0) va a producción
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/jerepasolli/prueba-3
+
+jobs:
+  # --- Push a main ---
+  build:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Iniciar sesión en el registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Construir la imagen y publicarla con el SHA del commit
+        run: |
+          docker build -t "$IMAGE:$GITHUB_SHA" prueba-3
+          docker push "$IMAGE:$GITHUB_SHA"
+
+  staging:
+    needs: build
+    runs-on: self-hosted
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ./prueba-3/deploy.sh staging "$IMAGE:$GITHUB_SHA"
+
+  # --- Tag de release ---
+  release:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - name: Iniciar sesión en el registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Ponerle la versión a la imagen que ya pasó por staging
+        run: |
+          docker pull "$IMAGE:$GITHUB_SHA"
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$GITHUB_REF_NAME"
+          docker push "$IMAGE:$GITHUB_REF_NAME"
+
+  production:
+    needs: release
+    runs-on: self-hosted
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ./prueba-3/deploy.sh production "$IMAGE:$GITHUB_REF_NAME"
