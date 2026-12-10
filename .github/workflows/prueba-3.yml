@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: read
+  # Los deploys descargan la imagen, que es privada, con el token del job
+  packages: read
 
 env:
   IMAGE: ghcr.io/jerepasolli/prueba-3
@@ -38,6 +40,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: ./prueba-3/deploy.sh staging "$IMAGE:$GITHUB_SHA"
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # --- Tag de release ---
   release:
@@ -61,3 +65,5 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: ./prueba-3/deploy.sh production "$IMAGE:$GITHUB_REF_NAME"
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
