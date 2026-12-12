@@ -10,6 +10,8 @@ services:
     healthcheck:
       test: pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
       interval: 5s
+      # Con el volumen vacío primero crea la base: los fallos de los primeros 30 s no cuentan
+      start_period: 30s
     restart: unless-stopped
 
   backend:
@@ -28,6 +30,8 @@ services:
     healthcheck:
       test: python -c "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"
       interval: 5s
+      # Antes de responder aplica las migraciones: mismo margen que la base
+      start_period: 30s
     restart: unless-stopped
 
   # Único servicio publicado: el resto solo es accesible dentro de la red de Docker
