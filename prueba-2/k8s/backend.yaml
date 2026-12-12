@@ -1,0 +1,76 @@
+# Django con gunicorn. Una sola réplica, porque aplica las migraciones al arrancar
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      # Espera a que la base acepte conexiones, como el depends_on de compose
+      initContainers:
+        - name: esperar-db
+          image: postgres:17-alpine
+          command: ["sh", "-c", "until pg_isready -h db; do sleep 2; done"]
+      containers:
+        - name: backend
+          image: prueba-2-backend:local
+          # deploy.sh carga la imagen en minikube: no se descarga de ningún registry
+          imagePullPolicy: Never
+          env:
+            - name: DEBUG
+              value: "0"
+            - name: SQL_HOST
+              value: db
+            - name: SQL_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: app
+                  key: POSTGRES_DB
+            - name: SQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: app
+                  key: POSTGRES_USER
+            - name: SQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app
+                  key: POSTGRES_PASSWORD
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: app
+                  key: SECRET_KEY
+            - name: DJANGO_ALLOWED_HOSTS
+              valueFrom:
+                secretKeyRef:
+                  name: app
+                  key: DJANGO_ALLOWED_HOSTS
+          ports:
+            - containerPort: 8000
+          # Django rechaza los pedidos con un Host que no está en DJANGO_ALLOWED_HOSTS,
+          # así que el chequeo se presenta como localhost
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+              httpHeaders:
+                - name: Host
+                  value: localhost
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 8000
