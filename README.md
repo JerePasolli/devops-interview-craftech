@@ -292,12 +292,75 @@ Hace falta Linux con Docker, minikube y kubectl.
 
 ## Uso de IA
 
-- **Herramienta:** Claude Code (modelo Claude Opus 5.5) en VS Code, sin MCPs. En la Prueba 1 usó la skill `engineering:system-design`, que ordena el diseño en requisitos, componentes, escala y trade-offs. Para el costo bajó los precios de la lista pública de AWS (Price List API). Se contrastaron contra el cálculo manual desde la calculadora de AWS.
-- **Prompts utilizados, en síntesis:**
-  - Planeamiento de consignas, repaso de conceptos y tecnologías a aplicar en cada prueba.
-  - Análisis de app de prueba-2 en busca de errores y optimizaciones teniendo en cuenta que se necesita dockerización. Consultas sobre dependencias y agregado de health-check para la app dockerizada.
-  - Creación y revisión de script y manifiestos para trasladar prueba-2 hacia kubernetes, asesoramiento en configuraciones de deployments y services en relcion al ingress del cluster.
-  - Creación y revisión de script de despliegue para kubernetes en la prueba-3.
-  - Generación de diagrama de red en base a requisitos de la prueba-1. Luego se analiza y retoca manualmente, consultando alternativas y costos/beneficios de cada una.
-  - Estimación de costos de infraestructura a comparar contra calculadora de AWS.
-- **Conceptos aplicados:** imágenes multi-stage, proxy, healthchecks, docker-compose, kubernetes y sus recursos básicos, configuración de pipelines mediante archivos yaml, volúmenes persistentes, configuración por variables de entorno, versionado de imágenes, despliegue, rollback, CDN, subredes públicas y privadas, alta disponibilidad en varias zonas, escalado automático, costos fijos y variables y Savings Plans.
+### Herramientas, skills y MCPs
+
+- **Herramienta principal:** Claude Code (modelo `Claude Opus 5.5`) en VS Code, a lo largo de tres sesiones sobre este repositorio (una sesión principal para planificar y resolver las tres pruebas y dos sesiones breves de consulta puntual sobre `.gitkeep` y `systemd --user` para `minikube`).
+- **Skills utilizadas:** `engineering:system-design` en la Prueba 1, para estructurar el diseño de red en requisitos, componentes, escalado y trade-offs. No se utilizaron otras skills.
+- **MCPs utilizados:** ninguno. Para validar documentación oficial de AWS y GitHub y descargar tarifas de referencia (AWS Price List API) se usaron únicamente consultas web y comandos locales.
+
+### Forma de trabajo y criterio general
+
+Desde el primer prompt definí tres reglas de trabajo para usar la IA como apoyo sin perder el control técnico de la entrega:
+
+1. **Control manual de Git:** la IA tenía prohibido ejecutar `git commit` o `git push`. Cada archivo fue revisado antes de commitear, armar las ramas, abrir las PRs y crear los tags.
+2. **Simplicidad defendible:** ante cada alternativa se priorizó la opción más simple y clara que pudiera entender, probar y defender con mis palabras en la entrevista.
+3. **Verificación práctica y aprendizaje:** además de generar archivos o scripts, usé la IA para pedir explicaciones puntuales de lo que no tenía claro, cuestionar opciones más caras o menos seguras y contrastar resultados manualmente (pruebas locales, calculadora oficial de AWS y corrida real de pipelines).
+
+### Planificación inicial y entorno local
+
+- **Prompts utilizados (síntesis):**
+  - Planteo de las tres consignas orientado a un perfil Trainee/Junior.
+  - Consulta sobre herramientas a instalar en local y sobre la complejidad de Docker Swarm (que no había usado) frente a Kubernetes.
+  - Consultas puntuales de entorno:  Cómo iniciar `minikube` con `systemd --user` (incluyendo por qué corresponde un servicio de usuario y no de sistema).
+- **Qué delegué:** relevamiento inicial del código de la app de la Prueba 2 para detectar incompatibilidades antes de dockerizar, listado de comandos de instalación y borrador del unit de `systemd`.
+- **Qué revisé y qué decidí:**
+  - Elegí **Kubernetes con `minikube`** en lugar de Docker Swarm porque ya conocía Kubernetes y quería evitar sumar una tecnología que no dominaba.
+  - Descarté crear una cuenta de AWS para la Prueba 3 y también descarté usar `floci` tras consultar su alcance: como nada de lo ejecutado invoca APIs de AWS, habría agregado complejidad sin aportar valor.
+  - Instalé el entorno y configuré manualmente el runner self-hosted de GitHub Actions en mi máquina con aprobación requerida para contribuidores externos.
+
+### Prueba 1: Diagrama de red en AWS y estimación de costos
+
+- **Prompts utilizados (síntesis):**
+  - Pedido de resolver primero la consigna base en una rama dedicada (`feat/prueba-1`), dejando el desafío de costos para un paso posterior. En este paso se invocó la skill `engineering:system-design`.
+  - Pedido de incorporar el desafío adicional de costos y trade-offs (`-30%` de presupuesto y tráfico `2x`).
+  - Cuestionamiento del costo principal: *"¿qué alternativa hay a Aurora?"*, comparando costos y trade-offs frente a RDS for PostgreSQL Multi-AZ.
+  - Iteraciones al cargar manualmente la estimación en la **AWS Pricing Calculator**: consultas sobre campos específicos (`Data transfer out to origin` en CloudFront, `Site-to-Site VPN` en VPC, NAT Gateway zonal vs. regional) y revisión de links compartidos de mi estimación al detectar que Aurora no coincidía con el cálculo esperado.
+- **Qué delegué:** propuesta inicial de arquitectura con `engineering:system-design`, generación del diagrama editable ([`diagrama.drawio`](prueba-1/diagrama.drawio)) y exportación a PNG, cálculo de referencia con precios de la AWS Price List API (incluidos Savings Plans), armado de la guía de estudio local y depuración de las discrepancias en mis links de la calculadora de AWS.
+- **Qué revisé y qué decidí:**
+  - Revisé el diagrama y lo retoqué manualmente; ajusté [`prueba-1/README.md`](prueba-1/README.md) agregando explícitamente el supuesto de equipo pequeño que justifica priorizar servicios serverless.
+  - Comparé RDS PostgreSQL Multi-AZ contra Aurora Serverless v2 y decidí mantener Aurora por el escalado automático ante cargas variables y el failover más rápido.
+  - Cargué manualmente todos los servicios en `calculator.aws` para contrastar el cálculo de la IA y publicar un link real; ese contraste detectó dos errores de configuración en mi carga (había quedado seleccionado *Serverless v1* en vez de *v2* y luego *RDS Proxy* activado, que el diseño no usa), que corregí hasta cuadrar los números.
+  - Reescribí tramos de [`prueba-1/costos.md`](prueba-1/costos.md) con mi propio criterio: descarté la comparativa con São Paulo que había propuesto la IA, reemplacé su tabla de recortes para `-30%` por mi propia síntesis (Savings Plans + evaluación de quitar la réplica de Aurora asumiendo la pérdida de HA) y agregué la opción de caché elástico ante tráfico duplicado.
+- **Conceptos subyacentes aplicados:** VPC y bloques CIDR, subredes públicas y privadas, tablas de ruteo, Internet Gateway, NAT Gateway (zonal y regional) con Elastic IP, VPC Gateway Endpoint para DynamoDB, Security Groups encadenados vs. NACLs, CDN con Origin Access Control (CloudFront + S3), balanceo de capa 7 (ALB), contenedores administrados (ECS Fargate + Auto Scaling por target tracking), alta disponibilidad Multi-AZ y failover (Aurora Serverless v2), NoSQL on-demand (DynamoDB), costos fijos vs. variables y Savings Plans.
+
+### Prueba 2: Deployment Django + React (Docker Compose, CI y Kubernetes)
+
+- **Prompts utilizados (síntesis):**
+  - Armado de Dockerfiles multi-stage y `docker-compose.yml` único en la rama `feat/prueba-2`.
+  - Consultas puntuales sobre `gunicorn`, el rol de [`entrypoint.sh`](prueba-2/backend/entrypoint.sh) frente al `Dockerfile` y qué hace `python manage.py migrate --noinput`.
+  - Pedido de crear un workflow de GitHub Actions ([`.github/workflows/prueba-2.yml`](.github/workflows/prueba-2.yml)) para validar PRs hacia `main` con `hadolint`, `docker compose config` y build de imágenes; luego pedí sumar la corrida de tests del backend y mover el job al runner self-hosted.
+  - Pedido de resolver el desafío adicional en Kubernetes ([`prueba-2/k8s/`](prueba-2/k8s/README.md)) con `Deployment`, `Service`, `Ingress` y script [`deploy.sh`](prueba-2/k8s/deploy.sh).
+  - Diagnóstico de un fallo real en el check de la PR #6 (`container prueba-2-ci-db-1 is unhealthy`), pasando el log fallido de GitHub Actions para investigar la causa y corregir los healthchecks.
+- **Qué delegué:** análisis inicial del código de la app (detectando `localhost:8000` fijo, borrado de base en `entrypoint.sh`, `npm ci` incompatible con Node 24 y el bug 500 de login), redacción de los Dockerfiles, `nginx.conf`, [`docker-compose.yml`](prueba-2/docker-compose.yml), workflow de PR, manifests de Kubernetes y reproducción del fallo de CI simulando una base lenta.
+- **Qué revisé y qué decidí:**
+  - Evalué ambas estrategias (no tocar la app vs. cambios mínimos) y decidí conservar los cambios mínimos por robustez y prolijidad, documentando aparte los bugs propios de la app en lugar de corregir código de negocio.
+  - Decidí sumar el chequeo automático en PRs (incluyendo `hadolint` y los 4 tests del backend) y correrlo en mi runner self-hosted para aprovechar la caché de Docker, aislando el proyecto con `COMPOSE_PROJECT_NAME` y limpieza con `if: always()`.
+  - Decidí separar los commits de código de los cambios de documentación (moviendo la revisión final del README a la rama `docs/readme`) y simplifiqué [`prueba-2/k8s/README.md`](prueba-2/k8s/README.md).
+  - Revisé el diagnóstico del fallo intermitente en la PR #6 (que se reprodujo al demorar el arranque de PostgreSQL) y aprobé/commiteé el agregado de `start_period: 30s` en los healthchecks de `db` y `backend`, verificando luego la corrida en verde en GitHub Actions.
+- **Conceptos subyacentes aplicados:** imágenes Docker multi-stage, usuario non-root, separación entre build time (`Dockerfile`) y runtime (`entrypoint.sh`), migraciones de base de datos, servidor WSGI (`gunicorn`), reverse proxy (`nginx` y Kubernetes `Ingress`), healthchecks (`pg_isready`, `/api/health`, `start_period`, `readinessProbe`), orden de arranque (`depends_on` y `initContainer`), persistencia con volúmenes y `PersistentVolumeClaim`, manejo de secretos (`.env` local, Secrets de Kubernetes y patrón External Secrets / Secrets Manager en producción), linting de Dockerfiles (`hadolint`) e integración continua en PRs.
+
+### Prueba 3: CI/CD con nginx y Kubernetes
+
+- **Prompts utilizados (síntesis):**
+  - Creación de la Prueba 3 en una rama aparte (`feat/prueba-3`) integrando el desafío adicional (staging en `main`, production en tags `v*`, versionado inmutable y rollback) sobre `minikube` y el runner self-hosted.
+  - Consultas para entender a fondo el flujo del pipeline ([`.github/workflows/prueba-3.yml`](.github/workflows/prueba-3.yml)): por qué `build` y `release` corren en GitHub y `staging`/`production` en el runner local, si hacía falta configurar secretos en GitHub, y cómo interactúan `deploy.sh`, `kubectl`, `~/.kube/config` y `minikube`.
+  - Consulta sobre protecciones recomendadas para PRs hacia `main`, qué hace el job `check` y cómo afecta un branch ruleset de `main` a la creación y push de tags de release desde terminal.
+  - Consulta de mejora de seguridad: *"¿no hay otra opción para no hacer público el paquete en GHCR, quizá con credenciales?"* (PR #3).
+  - Consulta de disponibilidad tras completar el primer ciclo completo: *"¿no convendría poner más réplicas en el Deployment para acercarlo a una app real?"* (PR #4).
+  - Verificación final de visibilidad pública del repositorio y del contenido expuesto antes de compartir el link.
+- **Qué delegué:** armado inicial de `Dockerfile`, [`k8s.yaml`](prueba-3/k8s.yaml), [`deploy.sh`](prueba-3/deploy.sh) y `.github/workflows/prueba-3.yml`, validación con `shellcheck`/`actionlint`, implementación del Secret `docker-registry` efímero y ensayos en namespaces temporales para medir cortes con `preStop` y con 1 vs. 2 réplicas.
+- **Qué revisé y qué decidí:**
+  - Impulsé y decidí mantener **privada** la imagen en GHCR usando el `GITHUB_TOKEN` efímero del propio job de deploy como `imagePullSecrets`, evitando dejar credenciales permanentes en el cluster o exponer el paquete.
+  - Impulsé y decidí pasar a **2 réplicas** en ambos ambientes tras revisar las mediciones de caída de contenedor (entendiendo que en un cluster single-node como `minikube` no cubre la caída del nodo).
+  - Configuré personalmente el *branch ruleset* en `main`, gestioné las PRs (#2, #3 y #4), ejecuté los merges y creé/pusheé los tags (`v0.1.0` y `v0.1.1`) verificando los despliegues reales en los namespaces `staging` y `production`.
+- **Conceptos subyacentes aplicados:** pipelines de CI/CD en GitHub Actions, separación de jobs entre runners cloud y self-hosted, registro privado de imágenes (GHCR) e `imagePullSecrets` con tokens efímeros, promoción del mismo artefacto entre ambientes sin reconstruir (tag por SHA en staging y versión semántica en production, evitando `latest`), aislamiento por namespaces, actualizaciones sin cortes (`readinessProbe` + `lifecycle.preStop`), rollback automático (`kubectl rollout status` + `kubectl rollout undo`), alta disponibilidad con réplicas y gobernanza de ramas (`branch rulesets`).
